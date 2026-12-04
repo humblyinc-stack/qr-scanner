@@ -39,13 +39,37 @@
     }
     #startBtn { background: #16a34a; color: white; }
     #stopBtn { background: #dc2626; color: white; display: none; }
+
+    /* Status Box */
     #status {
-      padding: 14px;
+      padding: 12px;
       border-radius: 8px;
       font-weight: 500;
       background: #e2e8f0;
-      min-height: 24px;
+      min-height: 20px;
+      margin-bottom: 10px;
     }
+
+    /* NEW: Scan Result Display */
+    #scanResult {
+      padding: 16px;
+      border-radius: 8px;
+      background: #ffffff;
+      border: 2px solid #2563eb; /* Blue border */
+      color: #1d4ed8; /* Blue text */
+      font-size: 1.2rem;
+      font-weight: bold;
+      word-break: break-all;
+      display: none; /* Hidden by default */
+    }
+    #scanResultLabel {
+      font-size: 0.8rem;
+      color: #64748b;
+      display: block;
+      margin-bottom: 4px;
+      font-weight: normal;
+    }
+
     .success { background: #dcfce7 !important; color: #166534; }
     .sending { background: #fef9c3 !important; color: #854d0e; }
     .error { background: #fee2e2 !important; color: #991b1b; }
@@ -61,22 +85,54 @@
     <button id="stopBtn">Close Camera</button>
   </div>
 
+  <!-- Status Box -->
   <div id="status">Tap "Open Camera" to begin scanning.</div>
 
+  <!-- NEW: Area to show the actual scanned value -->
+  <div id="scanResult">
+    <span id="scanResultLabel">Last Scanned Value:</span>
+    <span id="scanValueText"></span>
+  </div>
+
   <script>
+    // --- CONFIGURATION ---
+    // Replace with your actual Apps Script Web App URL
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxO7GUrbxGCrcaN-nOr4u5q4ZgJgCmWOS8BiTvj10SyvMdO3ZVdgeMN5iEhY3hDxwYO/exec";
+    // ---------------------
+
     const html5QrCode = new Html5Qrcode("reader");
     const startBtn = document.getElementById("startBtn");
     const stopBtn = document.getElementById("stopBtn");
     const statusDiv = document.getElementById("status");
+    const scanResultDiv = document.getElementById("scanResult");
+    const scanValueTextSpan = document.getElementById("scanValueText");
 
     let isProcessing = false;
     let lastScannedCode = "";
     let lastScanTime = 0;
 
-    function updateStatus(text, type = "") {
-      statusDiv.textContent = text;
+    /**
+     * Updates the main status message and optionally shows the scanned value.
+     * @param {string} message - The status text to display.
+     * @param {string} type - The CSS class (success, sending, error).
+     * @param {string} [scannedValue] - Optional. The raw data from the QR code.
+     */
+    function updateStatus(message, type = "", scannedValue = null) {
+      // Update status message box
+      statusDiv.textContent = message;
       statusDiv.className = type;
+
+      // Handle displaying the scanned value
+      if (scannedValue) {
+        scanValueTextSpan.textContent = scannedValue;
+        scanResultDiv.style.display = "block"; // Make the result box visible
+        scanResultDiv.className = type; // Match colors if needed
+      }
+      // If no scannedValue is provided, we keep the result box as is
+      // (showing the *last* successful scan) or hide it if it was an error.
+      if (type === "error") {
+          scanResultDiv.style.display = "none"; // Hide on errors
+      }
     }
 
     async function onScanSuccess(decodedText) {
@@ -89,17 +145,24 @@
       isProcessing = true;
       lastScannedCode = decodedText;
       lastScanTime = now;
-      updateStatus(`Logging: ${decodedText}...`, "sending");
+
+      // 1. Update UI to show what's being logged
+      updateStatus(`Attempting to log: ${decodedText}...`, "sending");
 
       try {
+        // 2. Send data to Google Sheets
         await fetch(SCRIPT_URL, {
           method: "POST",
           mode: "no-cors",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ qrCode: decodedText })
         });
-        updateStatus(`Saved: ${decodedText}`, "success");
+
+        // 3. Update UI to show SUCCESS AND THE VALUE
+        updateStatus("Successfully logged!", "success", decodedText);
+
       } catch (err) {
+        // 4. Update UI on error
         updateStatus(`Error saving scan: ${err.message}`, "error");
       } finally {
         isProcessing = false;
