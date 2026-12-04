@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>REVAMP 2027</title>
-  <!-- Main library CDN and backup CDNs to guarantee loading on iOS -->
   <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
   <style>
     * {
@@ -15,7 +14,7 @@
 
     body {
       font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-      background-color: #0F172A; /* Deep Navy */
+      background-color: #0F172A;
       color: #FFFFFF;
       min-height: 100vh;
       display: flex;
@@ -44,10 +43,9 @@
       color: #FFFFFF;
     }
 
-    /* Camera Frame */
     #reader-wrapper {
       background-color: #1E293B;
-      border: 3px solid #2563EB; /* Solid Blue */
+      border: 3px solid #2563EB;
       border-radius: 16px;
       padding: 12px;
       overflow: hidden;
@@ -61,7 +59,6 @@
       min-height: 260px;
     }
 
-    /* Controls */
     .controls {
       display: flex;
       gap: 12px;
@@ -86,19 +83,18 @@
     }
 
     #startBtn {
-      background-color: #2563EB; /* Solid Blue */
+      background-color: #2563EB;
       color: #FFFFFF;
     }
 
     #stopBtn {
-      background-color: #EF4444; /* Solid Red */
+      background-color: #EF4444;
       color: #FFFFFF;
       display: none;
     }
 
-    /* Solid Notification Card */
     #notificationCard {
-      background-color: #FACC15; /* Solid Yellow (Ready) */
+      background-color: #FACC15;
       border: 3px solid #CA8A04;
       border-radius: 14px;
       padding: 20px;
@@ -116,9 +112,9 @@
       font-size: 0.92rem;
       font-weight: 600;
       margin-top: 6px;
+      word-break: break-word;
     }
 
-    /* Scanned Value Box */
     #scanValueBox {
       display: none;
       margin-top: 14px;
@@ -144,15 +140,14 @@
       color: #FFFFFF;
     }
 
-    /* State Color Mapping */
     #notificationCard.sending {
-      background-color: #2563EB; /* Solid Blue */
+      background-color: #2563EB;
       border-color: #1D4ED8;
       color: #FFFFFF;
     }
 
     #notificationCard.success {
-      background-color: #16A34A; /* Solid Green */
+      background-color: #16A34A;
       border-color: #15803D;
       color: #FFFFFF;
     }
@@ -162,7 +157,7 @@
     }
 
     #notificationCard.error {
-      background-color: #EF4444; /* Solid Red */
+      background-color: #EF4444;
       border-color: #B91C1C;
       color: #FFFFFF;
     }
@@ -200,13 +195,7 @@
   </div>
 
   <script>
-    // Config
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxO7GUrbxGCrcaN-nOr4u5q4ZgJgCmWOS8BiTvj10SyvMdO3ZVdgeMN5iEhY3hDxwYO/exec";
-
-    // Global check to verify the camera library loaded correctly
-    if (typeof Html5Qrcode === 'undefined') {
-      document.write('<h2 style="color:white; text-align:center; margin-top:50px;">Library load error. Please refresh.</h2>');
-    }
 
     const html5QrCode = new Html5Qrcode("reader");
     const startBtn = document.getElementById("startBtn");
@@ -221,13 +210,12 @@
     let lastScannedCode = "";
     let lastScanTime = 0;
 
-    // A web audio-safe play method that won't freeze on iOS
     function playSuccessChime() {
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
         const ctx = new AudioCtx();
-        const notes = [587.33, 880]; // D5 -> A5
+        const notes = [587.33, 880];
 
         notes.forEach((freq, i) => {
           const osc = ctx.createOscillator();
@@ -243,9 +231,7 @@
           osc.start(ctx.currentTime + i * 0.11);
           osc.stop(ctx.currentTime + i * 0.11 + 0.26);
         });
-      } catch (e) {
-        console.log("Audio skipped due to autoplay blocker:", e);
-      }
+      } catch (e) {}
     }
 
     function setNotification(state, title, subtitle, qrValue = null) {
@@ -291,20 +277,41 @@
     }
 
     startBtn.addEventListener("click", async () => {
+      const config = { fps: 10, qrbox: { width: 240, height: 240 } };
+      setNotification("sending", "Starting Camera...", "Requesting camera access");
+
       try {
-        await html5QrCode.start(
-          { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 240, height: 240 } },
-          onScanSuccess
-        );
+        await html5QrCode.start({ facingMode: "environment" }, config, onScanSuccess);
         startBtn.style.display = "none";
         stopBtn.style.display = "block";
         setNotification("", "Ready to Scan", "Point your camera at a QR code");
-      } catch (err) {
-        setNotification("error", "Unsuccessful Scan", "Scan again");
+      } catch (firstErr) {
+        try {
+          const cameras = await Html5Qrcode.getCameras();
+          if (cameras && cameras.length > 0) {
+            const backCam = cameras.find(c => /back|rear|environment/i.test(c.label)) || cameras[cameras.length - 1];
+            await html5QrCode.start(backCam.id, config, onScanSuccess);
+            startBtn.style.display = "none";
+            stopBtn.style.display = "block";
+            setNotification("", "Ready to Scan", "Point your camera at a QR code");
+            return;
+          }
+          throw firstErr;
+        } catch (err) {
+          const msg = (err && err.message) ? err.message : String(err);
+          setNotification("error", "Unsuccessful Scan", `Scan again (${msg})`);
+        }
       }
     });
 
     stopBtn.addEventListener("click", async () => {
-      await html5QrCode.stop();
-      stopBtn.
+      try {
+        await html5QrCode.stop();
+      } catch (e) {}
+      stopBtn.style.display = "none";
+      startBtn.style.display = "block";
+      setNotification("", "Camera Closed", "Tap \"Open Camera\" to scan again");
+    });
+  </script>
+</body>
+</html>
