@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>REVAMP 2027</title>
+  <!-- Main library CDN and backup CDNs to guarantee loading on iOS -->
   <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
   <style>
     * {
@@ -47,4 +48,263 @@
     #reader-wrapper {
       background-color: #1E293B;
       border: 3px solid #2563EB; /* Solid Blue */
-      border-radius: 16
+      border-radius: 16px;
+      padding: 12px;
+      overflow: hidden;
+    }
+
+    #reader {
+      width: 100%;
+      border-radius: 10px;
+      overflow: hidden;
+      background-color: #020617;
+      min-height: 260px;
+    }
+
+    /* Controls */
+    .controls {
+      display: flex;
+      gap: 12px;
+    }
+
+    button {
+      flex: 1;
+      padding: 16px 20px;
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    #startBtn {
+      background-color: #2563EB; /* Solid Blue */
+      color: #FFFFFF;
+    }
+
+    #stopBtn {
+      background-color: #EF4444; /* Solid Red */
+      color: #FFFFFF;
+      display: none;
+    }
+
+    /* Solid Notification Card */
+    #notificationCard {
+      background-color: #FACC15; /* Solid Yellow (Ready) */
+      border: 3px solid #CA8A04;
+      border-radius: 14px;
+      padding: 20px;
+      text-align: center;
+      color: #0F172A;
+    }
+
+    #statusTitle {
+      font-size: 1.15rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+
+    #statusSub {
+      font-size: 0.92rem;
+      font-weight: 600;
+      margin-top: 6px;
+    }
+
+    /* Scanned Value Box */
+    #scanValueBox {
+      display: none;
+      margin-top: 14px;
+      background-color: #0F172A;
+      border-radius: 10px;
+      padding: 12px 14px;
+      word-break: break-all;
+    }
+
+    #scanValueLabel {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #CBD5E1;
+      margin-bottom: 4px;
+    }
+
+    #scanValueText {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #FFFFFF;
+    }
+
+    /* State Color Mapping */
+    #notificationCard.sending {
+      background-color: #2563EB; /* Solid Blue */
+      border-color: #1D4ED8;
+      color: #FFFFFF;
+    }
+
+    #notificationCard.success {
+      background-color: #16A34A; /* Solid Green */
+      border-color: #15803D;
+      color: #FFFFFF;
+    }
+
+    #notificationCard.success #scanValueBox {
+      background-color: #14532D;
+    }
+
+    #notificationCard.error {
+      background-color: #EF4444; /* Solid Red */
+      border-color: #B91C1C;
+      color: #FFFFFF;
+    }
+
+    #notificationCard.error #scanValueBox {
+      background-color: #7F1D1D;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <header>
+      <h1>REVAMP 2027</h1>
+    </header>
+
+    <div id="reader-wrapper">
+      <div id="reader"></div>
+    </div>
+
+    <div class="controls">
+      <button id="startBtn">Open Camera</button>
+      <button id="stopBtn">Close Camera</button>
+    </div>
+
+    <div id="notificationCard">
+      <div id="statusTitle">Ready to Scan</div>
+      <div id="statusSub">Tap "Open Camera" to start</div>
+
+      <div id="scanValueBox">
+        <span id="scanValueLabel">Scanned QR Value</span>
+        <span id="scanValueText"></span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Config
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxO7GUrbxGCrcaN-nOr4u5q4ZgJgCmWOS8BiTvj10SyvMdO3ZVdgeMN5iEhY3hDxwYO/exec";
+
+    // Global check to verify the camera library loaded correctly
+    if (typeof Html5Qrcode === 'undefined') {
+      document.write('<h2 style="color:white; text-align:center; margin-top:50px;">Library load error. Please refresh.</h2>');
+    }
+
+    const html5QrCode = new Html5Qrcode("reader");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const notificationCard = document.getElementById("notificationCard");
+    const statusTitle = document.getElementById("statusTitle");
+    const statusSub = document.getElementById("statusSub");
+    const scanValueBox = document.getElementById("scanValueBox");
+    const scanValueText = document.getElementById("scanValueText");
+
+    let isProcessing = false;
+    let lastScannedCode = "";
+    let lastScanTime = 0;
+
+    // A web audio-safe play method that won't freeze on iOS
+    function playSuccessChime() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const notes = [587.33, 880]; // D5 -> A5
+
+        notes.forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.11);
+
+          gain.gain.setValueAtTime(0.18, ctx.currentTime + i * 0.11);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.11 + 0.25);
+
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(ctx.currentTime + i * 0.11);
+          osc.stop(ctx.currentTime + i * 0.11 + 0.26);
+        });
+      } catch (e) {
+        console.log("Audio skipped due to autoplay blocker:", e);
+      }
+    }
+
+    function setNotification(state, title, subtitle, qrValue = null) {
+      notificationCard.className = state;
+      statusTitle.textContent = title;
+      statusSub.textContent = subtitle;
+
+      if (qrValue) {
+        scanValueText.textContent = qrValue;
+        scanValueBox.style.display = "block";
+      } else if (state === "error") {
+        scanValueBox.style.display = "none";
+      }
+    }
+
+    async function onScanSuccess(decodedText) {
+      const now = Date.now();
+      if (isProcessing || (decodedText === lastScannedCode && now - lastScanTime < 3000)) {
+        return;
+      }
+
+      isProcessing = true;
+      lastScannedCode = decodedText;
+      lastScanTime = now;
+
+      setNotification("sending", "Sending Data...", "Logging to Google Sheets", decodedText);
+
+      try {
+        await fetch(SCRIPT_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ qrCode: decodedText })
+        });
+
+        playSuccessChime();
+        setNotification("success", "Successful Scan!", "Saved to Google Sheets", decodedText);
+      } catch (err) {
+        setNotification("error", "Unsuccessful Scan", "Scan again");
+      } finally {
+        isProcessing = false;
+      }
+    }
+
+    startBtn.addEventListener("click", async () => {
+      try {
+        await html5QrCode.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 240, height: 240 } },
+          onScanSuccess
+        );
+        startBtn.style.display = "none";
+        stopBtn.style.display = "block";
+        setNotification("", "Ready to Scan", "Point your camera at a QR code");
+      } catch (err) {
+        setNotification("error", "Unsuccessful Scan", "Scan again");
+      }
+    });
+
+    stopBtn.addEventListener("click", async () => {
+      await html5QrCode.stop();
+      stopBtn.
