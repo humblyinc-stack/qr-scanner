@@ -3,193 +3,48 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QR Scanner to Sheets</title>
+  <title>REVAMP 2027</title>
   <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
   <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      max-width: 480px;
-      margin: 0 auto;
-      padding: 20px;
-      text-align: center;
-      background: #f8fafc;
-      color: #0f172a;
-    }
-    h2 { margin-bottom: 16px; }
-    #reader {
-      width: 100%;
-      border-radius: 12px;
-      overflow: hidden;
-      background: #000;
-      margin-bottom: 16px;
-    }
-    .controls {
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      background-color: #0F172A; /* Deep Navy */
+      color: #FFFFFF;
+      min-height: 100vh;
       display: flex;
-      gap: 10px;
-      justify-content: center;
-      margin-bottom: 16px;
-    }
-    button {
-      padding: 12px 20px;
-      font-size: 16px;
-      font-weight: 600;
-      border: none;
-      border-radius: 8px;
-      cursor: pointer;
-    }
-    #startBtn { background: #16a34a; color: white; }
-    #stopBtn { background: #dc2626; color: white; display: none; }
-
-    /* Status Box */
-    #status {
-      padding: 12px;
-      border-radius: 8px;
-      font-weight: 500;
-      background: #e2e8f0;
-      min-height: 20px;
-      margin-bottom: 10px;
+      flex-direction: column;
+      align-items: center;
+      padding: 28px 20px;
     }
 
-    /* NEW: Scan Result Display */
-    #scanResult {
-      padding: 16px;
-      border-radius: 8px;
-      background: #ffffff;
-      border: 2px solid #2563eb; /* Blue border */
-      color: #1d4ed8; /* Blue text */
-      font-size: 1.2rem;
-      font-weight: bold;
-      word-break: break-all;
-      display: none; /* Hidden by default */
-    }
-    #scanResultLabel {
-      font-size: 0.8rem;
-      color: #64748b;
-      display: block;
-      margin-bottom: 4px;
-      font-weight: normal;
+    .container {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
     }
 
-    .success { background: #dcfce7 !important; color: #166534; }
-    .sending { background: #fef9c3 !important; color: #854d0e; }
-    .error { background: #fee2e2 !important; color: #991b1b; }
-  </style>
-</head>
-<body>
-
-  <h2>QR Code Scanner</h2>
-  <div id="reader"></div>
-
-  <div class="controls">
-    <button id="startBtn">Open Camera</button>
-    <button id="stopBtn">Close Camera</button>
-  </div>
-
-  <!-- Status Box -->
-  <div id="status">Tap "Open Camera" to begin scanning.</div>
-
-  <!-- NEW: Area to show the actual scanned value -->
-  <div id="scanResult">
-    <span id="scanResultLabel">Last Scanned Value:</span>
-    <span id="scanValueText"></span>
-  </div>
-
-  <script>
-    // --- CONFIGURATION ---
-    // Replace with your actual Apps Script Web App URL
-    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxO7GUrbxGCrcaN-nOr4u5q4ZgJgCmWOS8BiTvj10SyvMdO3ZVdgeMN5iEhY3hDxwYO/exec";
-    // ---------------------
-
-    const html5QrCode = new Html5Qrcode("reader");
-    const startBtn = document.getElementById("startBtn");
-    const stopBtn = document.getElementById("stopBtn");
-    const statusDiv = document.getElementById("status");
-    const scanResultDiv = document.getElementById("scanResult");
-    const scanValueTextSpan = document.getElementById("scanValueText");
-
-    let isProcessing = false;
-    let lastScannedCode = "";
-    let lastScanTime = 0;
-
-    /**
-     * Updates the main status message and optionally shows the scanned value.
-     * @param {string} message - The status text to display.
-     * @param {string} type - The CSS class (success, sending, error).
-     * @param {string} [scannedValue] - Optional. The raw data from the QR code.
-     */
-    function updateStatus(message, type = "", scannedValue = null) {
-      // Update status message box
-      statusDiv.textContent = message;
-      statusDiv.className = type;
-
-      // Handle displaying the scanned value
-      if (scannedValue) {
-        scanValueTextSpan.textContent = scannedValue;
-        scanResultDiv.style.display = "block"; // Make the result box visible
-        scanResultDiv.className = type; // Match colors if needed
-      }
-      // If no scannedValue is provided, we keep the result box as is
-      // (showing the *last* successful scan) or hide it if it was an error.
-      if (type === "error") {
-          scanResultDiv.style.display = "none"; // Hide on errors
-      }
+    header {
+      text-align: center;
+      padding: 4px 0;
     }
 
-    async function onScanSuccess(decodedText) {
-      const now = Date.now();
-      // Prevent accidental double-scans of the same code within 3 seconds
-      if (isProcessing || (decodedText === lastScannedCode && now - lastScanTime < 3000)) {
-        return;
-      }
-
-      isProcessing = true;
-      lastScannedCode = decodedText;
-      lastScanTime = now;
-
-      // 1. Update UI to show what's being logged
-      updateStatus(`Attempting to log: ${decodedText}...`, "sending");
-
-      try {
-        // 2. Send data to Google Sheets
-        await fetch(SCRIPT_URL, {
-          method: "POST",
-          mode: "no-cors",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ qrCode: decodedText })
-        });
-
-        // 3. Update UI to show SUCCESS AND THE VALUE
-        updateStatus("Successfully logged!", "success", decodedText);
-
-      } catch (err) {
-        // 4. Update UI on error
-        updateStatus(`Error saving scan: ${err.message}`, "error");
-      } finally {
-        isProcessing = false;
-      }
+    h1 {
+      font-size: 2.1rem;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      color: #FFFFFF;
     }
 
-    startBtn.addEventListener("click", async () => {
-      try {
-        await html5QrCode.start(
-          { facingMode: "environment" }, // Uses the phone's rear camera
-          { fps: 10, qrbox: { width: 250, height: 250 } },
-          onScanSuccess
-        );
-        startBtn.style.display = "none";
-        stopBtn.style.display = "inline-block";
-        updateStatus("Camera active. Point at a QR code.");
-      } catch (err) {
-        updateStatus("Camera permission denied or unavailable.", "error");
-      }
-    });
-
-    stopBtn.addEventListener("click", async () => {
-      await html5QrCode.stop();
-      stopBtn.style.display = "none";
-      startBtn.style.display = "inline-block";
-      updateStatus("Camera closed.");
-    });
-  </script>
-</body>
-</html>
+    /* Camera Frame */
+    #reader-wrapper {
+      background-color: #1E293B;
+      border: 3px solid #2563EB; /* Solid Blue */
+      border-radius: 16
