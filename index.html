@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>QR Scanner to Sheets</title>
+  <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 20px;
+      text-align: center;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    h2 { margin-bottom: 16px; }
+    #reader {
+      width: 100%;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #000;
+      margin-bottom: 16px;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      margin-bottom: 16px;
+    }
+    button {
+      padding: 12px 20px;
+      font-size: 16px;
+      font-weight: 600;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    #startBtn { background: #16a34a; color: white; }
+    #stopBtn { background: #dc2626; color: white; display: none; }
+    #status {
+      padding: 14px;
+      border-radius: 8px;
+      font-weight: 500;
+      background: #e2e8f0;
+      min-height: 24px;
+    }
+    .success { background: #dcfce7 !important; color: #166534; }
+    .sending { background: #fef9c3 !important; color: #854d0e; }
+    .error { background: #fee2e2 !important; color: #991b1b; }
+  </style>
+</head>
+<body>
+
+  <h2>QR Code Scanner</h2>
+  <div id="reader"></div>
+
+  <div class="controls">
+    <button id="startBtn">Open Camera</button>
+    <button id="stopBtn">Close Camera</button>
+  </div>
+
+  <div id="status">Tap "Open Camera" to begin scanning.</div>
+
+  <script>
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxO7GUrbxGCrcaN-nOr4u5q4ZgJgCmWOS8BiTvj10SyvMdO3ZVdgeMN5iEhY3hDxwYO/exec";
+    const html5QrCode = new Html5Qrcode("reader");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const statusDiv = document.getElementById("status");
+
+    let isProcessing = false;
+    let lastScannedCode = "";
+    let lastScanTime = 0;
+
+    function updateStatus(text, type = "") {
+      statusDiv.textContent = text;
+      statusDiv.className = type;
+    }
+
+    async function onScanSuccess(decodedText) {
+      const now = Date.now();
+      // Prevent accidental double-scans of the same code within 3 seconds
+      if (isProcessing || (decodedText === lastScannedCode && now - lastScanTime < 3000)) {
+        return;
+      }
+
+      isProcessing = true;
+      lastScannedCode = decodedText;
+      lastScanTime = now;
+      updateStatus(`Logging: ${decodedText}...`, "sending");
+
+      try {
+        await fetch(SCRIPT_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ qrCode: decodedText })
+        });
+        updateStatus(`Saved: ${decodedText}`, "success");
+      } catch (err) {
+        updateStatus(`Error saving scan: ${err.message}`, "error");
+      } finally {
+        isProcessing = false;
+      }
+    }
+
+    startBtn.addEventListener("click", async () => {
+      try {
+        await html5QrCode.start(
+          { facingMode: "environment" }, // Uses the phone's rear camera
+          { fps: 10, qrbox: { width: 250, height: 250 } },
+          onScanSuccess
+        );
+        startBtn.style.display = "none";
+        stopBtn.style.display = "inline-block";
+        updateStatus("Camera active. Point at a QR code.");
+      } catch (err) {
+        updateStatus("Camera permission denied or unavailable.", "error");
+      }
+    });
+
+    stopBtn.addEventListener("click", async () => {
+      await html5QrCode.stop();
+      stopBtn.style.display = "none";
+      startBtn.style.display = "inline-block";
+      updateStatus("Camera closed.");
+    });
+  </script>
+</body>
+</html>
